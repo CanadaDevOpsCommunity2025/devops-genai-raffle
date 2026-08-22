@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DevOps for GenAI — Sponsor Raffle</title>
 <style>
 body{margin:0;background:#07111b;color:#f8fafc;font-family:Arial,sans-serif}
@@ -21,55 +21,53 @@ button{padding:14px 18px;border-radius:9px;border:1px solid #475569;background:#
 </head>
 <body>
 <div class="wrap">
-<div class="center">
-  <div class="logo">DEVOPS FOR GENAI</div>
-  <h1>🎁 Sponsor Raffle</h1>
-  <p class="muted">10 gifts • 10 sponsor questions</p>
-</div>
+  <div class="center">
+    <div class="logo">DEVOPS FOR GENAI</div>
+    <h1>🎁 Sponsor Raffle</h1>
+    <p class="muted">10 gifts • 10 sponsor questions</p>
+  </div>
 
-<section id="register" class="card">
-  <h2>Join the raffle</h2>
-  <p class="muted">Register once and keep this page open. Questions can appear anytime during the event.</p>
-  <label>Your name</label>
-  <input id="name" autocomplete="name" placeholder="Enter your name">
-  <label>Email <span class="muted">(optional)</span></label>
-  <input id="email" type="email" autocomplete="email" placeholder="you@example.com">
-  <button class="primary" id="join">Join the raffle</button>
-  <div id="error" class="err"></div>
-</section>
+  <section id="register" class="card">
+    <h2>Join the raffle</h2>
+    <p class="muted">Register once and keep this page open. Questions can appear anytime during the event.</p>
+    <label>Your name</label>
+    <input id="name" autocomplete="name" placeholder="Enter your name">
+    <label>Email <span class="muted">(optional)</span></label>
+    <input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+    <button class="primary" id="join">Join the raffle</button>
+    <div id="error" class="err"></div>
+  </section>
 
-<section id="waiting" class="card center hidden">
-  <div class="logo">YOU'RE IN ✓</div>
-  <h2 id="welcome"></h2>
-  <p class="muted">Keep this page open. The next sponsor question can appear anytime.</p>
-</section>
+  <section id="waiting" class="card center hidden">
+    <div class="logo">YOU'RE IN ✓</div>
+    <h2 id="welcome"></h2>
+    <p class="muted">Keep this page open. The next sponsor question can appear anytime.</p>
+  </section>
 
-<section id="question" class="card center hidden">
-  <div id="sponsor" class="logo"></div>
-  <p id="questionText" class="question"></p>
-  <div id="timer" class="timer">15</div>
-  <div id="choices"></div>
-  <button id="submit" class="primary" disabled>Submit Answer</button>
-  <div id="answerMsg" class="err"></div>
-</section>
+  <section id="question" class="card center hidden">
+    <div id="sponsor" class="logo"></div>
+    <p id="questionText" class="question"></p>
+    <div id="timer" class="timer">15</div>
+    <div id="choices"></div>
+    <button id="submit" class="primary" disabled>Submit Answer</button>
+    <div id="answerMsg" class="err"></div>
+  </section>
 
-<section id="result" class="card center hidden">
-  <div class="logo">RESULT</div>
-  <div id="winner" class="winner"></div>
-  <h2 id="correct"></h2>
-  <p id="gift" class="muted"></p>
-  <p class="muted">Stay on this page for the next raffle.</p>
-</section>
+  <section id="result" class="card center hidden">
+    <div class="logo">RESULT</div>
+    <div id="winner" class="winner"></div>
+    <h2 id="correct"></h2>
+    <p id="gift" class="muted"></p>
+    <p class="muted">Stay on this page for the next raffle.</p>
+  </section>
 </div>
 
 <script>
 /*
-  IMPORTANT:
-  Replace API_URL below with the /exec URL of your Google Apps Script.
-  This GitHub page is the participant-facing page.
+  Replace this with your deployed Apps Script /exec URL.
 */
 const API_URL="https://script.google.com/macros/s/AKfycbw8-QPQF2R4_0QHzFAbAs91_btY1OcAKJ9KduKXgY0v2oOvqWCPrdkEnxJt9blXsK4u/exec";
-  
+
 let participantId=localStorage.getItem("raffleParticipantId")||"";
 let selected="";
 let pollTimer=null;
@@ -81,14 +79,51 @@ function show(id){
   document.getElementById(id).classList.remove("hidden");
 }
 
-async function api(action,payload={}){
-  const url=new URL(API_URL);
-  url.searchParams.set("api",action);
-  Object.entries(payload).forEach(([k,v])=>url.searchParams.set(k,v??""));
-  const response=await fetch(url.toString(),{method:"GET",cache:"no-store"});
-  if(!response.ok) throw new Error("Server error "+response.status);
-  const text=await response.text();
-  try{return JSON.parse(text)}catch(e){throw new Error("Apps Script did not return JSON. Check the API_URL and Code.gs API endpoint.")}
+/*
+  JSONP is used instead of fetch().
+  This avoids the mobile cross-origin problem we just encountered.
+*/
+function api(action,payload={}){
+  return new Promise((resolve,reject)=>{
+    const callback="raffleCallback_"+Date.now()+"_"+Math.floor(Math.random()*1000000);
+    const script=document.createElement("script");
+    const url=new URL(API_URL);
+
+    url.searchParams.set("api",action);
+    url.searchParams.set("callback",callback);
+
+    Object.entries(payload).forEach(([k,v])=>{
+      url.searchParams.set(k,v==null?"":String(v));
+    });
+
+    const timeout=setTimeout(()=>{
+      cleanup();
+      reject(new Error("The raffle server did not respond. Please try again."));
+    },10000);
+
+    function cleanup(){
+      clearTimeout(timeout);
+      delete window[callback];
+      script.remove();
+    }
+
+    window[callback]=(response)=>{
+      cleanup();
+      if(!response || response.ok!==true){
+        reject(new Error(response && response.error ? response.error : "Raffle server error."));
+        return;
+      }
+      resolve(response.data);
+    };
+
+    script.onerror=()=>{
+      cleanup();
+      reject(new Error("Could not connect to the raffle server."));
+    };
+
+    script.src=url.toString();
+    document.body.appendChild(script);
+  });
 }
 
 async function join(){
@@ -96,16 +131,31 @@ async function join(){
   const email=document.getElementById("email").value.trim();
   const error=document.getElementById("error");
   error.textContent="";
-  if(!name){error.textContent="Please enter your name.";return}
+
+  if(!name){
+    error.textContent="Please enter your name.";
+    return;
+  }
+
+  const button=document.getElementById("join");
+  button.disabled=true;
+  button.textContent="Joining...";
+
   try{
     const r=await api("register",{name,email});
-    if(!r.ok) throw new Error(r.error||"Unable to register.");
+    if(!r || !r.participantId) throw new Error("Registration failed.");
+
     participantId=r.participantId;
     localStorage.setItem("raffleParticipantId",participantId);
+
     document.getElementById("welcome").textContent="You're in, "+r.name+"! 🎉";
     show("waiting");
     startPolling();
-  }catch(e){error.textContent=e.message}
+  }catch(e){
+    error.textContent=e.message||String(e);
+    button.disabled=false;
+    button.textContent="Join the raffle";
+  }
 }
 
 function startPolling(){
@@ -116,9 +166,9 @@ function startPolling(){
 
 async function refresh(){
   if(!participantId)return;
+
   try{
-    const s=await api("state",{participantId});
-    if(!s.ok)throw new Error(s.error||"Unable to get raffle state.");
+    const s=await api("participantState",{participantId});
 
     if(s.status==="OPEN" && s.question){
       if(lastQuestionId!==s.question.id){
@@ -133,7 +183,9 @@ async function refresh(){
     }else{
       show("waiting");
     }
-  }catch(e){console.log(e)}
+  }catch(e){
+    console.log(e);
+  }
 }
 
 function renderQuestion(s){
@@ -141,29 +193,35 @@ function renderQuestion(s){
   selected="";
   document.getElementById("answerMsg").textContent="";
   document.getElementById("submit").disabled=true;
+
   document.getElementById("sponsor").textContent=s.question.sponsor;
   document.getElementById("questionText").textContent=s.question.question;
 
   const choices=document.getElementById("choices");
   choices.innerHTML="";
+
   ["A","B","C","D"].forEach(letter=>{
     const b=document.createElement("button");
     b.className="choice";
     b.textContent=letter+". "+s.question[letter];
+
     b.onclick=()=>{
       selected=letter;
       document.querySelectorAll(".choice").forEach(x=>x.classList.remove("selected"));
       b.classList.add("selected");
       document.getElementById("submit").disabled=false;
     };
+
     choices.appendChild(b);
   });
 
   const end=Date.now()+Number(s.timeLeftMs||0);
   clearInterval(countdownTimer);
+
   countdownTimer=setInterval(()=>{
     const n=Math.max(0,Math.ceil((end-Date.now())/1000));
     document.getElementById("timer").textContent=n;
+
     if(n<=0){
       clearInterval(countdownTimer);
       document.getElementById("submit").disabled=true;
@@ -173,14 +231,18 @@ function renderQuestion(s){
 
 async function submitAnswer(){
   if(!selected)return;
+
   document.getElementById("submit").disabled=true;
+
   try{
-    const r=await api("answer",{participantId,answer:selected});
-    if(!r.ok)throw new Error(r.error||"Answer could not be submitted.");
+    const r=await api("submit",{participantId,answer:selected});
+
     document.getElementById("answerMsg").textContent=
-      r.winner?"🏆 YOU WON!":r.correct?"✅ Correct answer submitted!":"Answer submitted!";
+      r.winner?"🏆 YOU WON!":
+      r.correct?"✅ Correct answer submitted!":
+      "Answer submitted!";
   }catch(e){
-    document.getElementById("answerMsg").textContent=e.message;
+    document.getElementById("answerMsg").textContent=e.message||String(e);
   }
 }
 
